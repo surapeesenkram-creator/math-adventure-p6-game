@@ -16,7 +16,7 @@ export interface VirtualInputState {
 }
 
 interface FantasySceneCanvasProps {
-  mode: 'home' | 'explore' | 'challenge' | 'report';
+  mode: 'home' | 'explore' | 'challenge' | 'report' | 'team-battle' | 'team-victory';
   character: CharacterConfig;
   activeRealmId: RealmId;
   unlockedRealms: Record<RealmId, boolean>;
@@ -101,7 +101,6 @@ export function FantasySceneCanvas({
     const spawnOffsets: Record<RealmId, [number, number]> = {
       valley: [-24, 18.2],
       bridge: [0, 8.2],
-      island: [24, -1.8],
       citadel: [0, -21.5],
     };
     const [sx, sz] = spawnOffsets[targetRealm.id];
@@ -478,11 +477,19 @@ export function FantasySceneCanvas({
           pPos.z + 5.6,
         );
         _vec3B.set(pPos.x + 1.2, pPos.y + 1.1, pPos.z - 2.2);
-      } else if (currentMode === 'challenge') {
+      } else if (currentMode === 'challenge' || currentMode === 'team-battle') {
         const r = REALMS.find((rm) => rm.id === activeRealmRef.current) || REALMS[0];
         // Frame both hero and guardian/boss cinematically
         _vec3A.set(r.position.x + 5.5, r.position.y + 3.6, r.position.z + 8.5);
         _vec3B.set(r.position.x - 1.0, r.position.y + 1.7, r.position.z);
+      } else if (currentMode === 'team-victory') {
+        const r = REALMS[REALMS.length - 1]; // Citadel celebration framing
+        _vec3A.set(
+          r.position.x + Math.sin(elapsed * 0.35) * 9.0,
+          r.position.y + 4.8,
+          r.position.z + 11.5,
+        );
+        _vec3B.set(r.position.x, r.position.y + 2.0, r.position.z);
       } else {
         // Third-person smooth adventure chase camera
         _vec3A.set(pPos.x, pPos.y + 7.2, pPos.z + 11.2);

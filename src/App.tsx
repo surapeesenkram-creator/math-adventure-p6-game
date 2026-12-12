@@ -4,6 +4,8 @@ import { ExploreHUD } from './components/ExploreHUD';
 import { HomeScreen } from './components/HomeScreen';
 import { MathHandbookModal } from './components/MathHandbookModal';
 import { TeacherReportModal } from './components/TeacherReportModal';
+import { TeamBattleScreen } from './components/TeamBattleScreen';
+import { TeamVictoryScreen } from './components/TeamVictoryScreen';
 import { FantasySceneCanvas, VirtualInputState } from './three/FantasySceneCanvas';
 import {
   CharacterConfig,
@@ -11,14 +13,20 @@ import {
   QuestionAttempt,
   RealmId,
   StudentProfile,
+  TeamBattleMatchSummary,
+  TeamBattleSession,
 } from './types/game';
 import { soundEngine } from './utils/soundEngine';
 import {
   clearAllProfiles,
+  clearTeamBattleHistory,
+  clearTeamBattleSession,
   createInitialRealmProgress,
   createOrSelectProfile,
   getActiveProfileId,
   loadAllProfiles,
+  loadTeamBattleHistory,
+  loadTeamBattleSession,
   recordRealmResult,
   saveProfileUpdate,
   setActiveProfileId,
@@ -43,10 +51,20 @@ export default function App() {
     activeProfile ? activeProfile.character : DEFAULT_CHARACTER,
   );
 
-  const [screenMode, setScreenMode] = useState<'home' | 'explore'>('home');
+  const [screenMode, setScreenMode] = useState<
+    'home' | 'explore' | 'team-battle' | 'team-victory'
+  >('home');
   const [activeChallengeRealm, setActiveChallengeRealm] = useState<RealmId | null>(null);
+  const [teamBattleRealm, setTeamBattleRealm] = useState<RealmId>('valley');
+  const [teamSession, setTeamSession] = useState<TeamBattleSession>(() => loadTeamBattleSession());
+  const [teamMatches, setTeamMatches] = useState<TeamBattleMatchSummary[]>(() =>
+    loadTeamBattleHistory(),
+  );
+  const [lastFinishedMatch, setLastFinishedMatch] = useState<TeamBattleMatchSummary | null>(null);
+
   const [showHandbook, setShowHandbook] = useState(false);
   const [showTeacherReport, setShowTeacherReport] = useState(false);
+  const [reportInitialTab, setReportInitialTab] = useState<'individual' | 'team'>('individual');
   const [isMuted, setIsMuted] = useState(() => soundEngine.isMuted());
 
   const [nearRealmId, setNearRealmId] = useState<RealmId | null>(null);
@@ -60,21 +78,22 @@ export default function App() {
   });
 
   const unlockedRealms = useMemo<Record<RealmId, boolean>>(() => {
+    if (screenMode === 'team-battle' || screenMode === 'team-victory') {
+      return { valley: true, bridge: true, citadel: true };
+    }
     const prog = activeProfile?.realmProgress ?? createInitialRealmProgress();
     return {
       valley: prog.valley.unlocked,
       bridge: prog.bridge.unlocked,
-      island: prog.island.unlocked,
       citadel: prog.citadel.unlocked,
     };
-  }, [activeProfile]);
+  }, [activeProfile, screenMode]);
 
   const completedRealms = useMemo<Record<RealmId, boolean>>(() => {
     const prog = activeProfile?.realmProgress ?? createInitialRealmProgress();
     return {
       valley: prog.valley.completed,
       bridge: prog.bridge.completed,
-      island: prog.island.completed,
       citadel: prog.citadel.completed,
     };
   }, [activeProfile]);
@@ -102,6 +121,39 @@ export default function App() {
       nonce: (prev?.nonce ?? 0) + 1,
     }));
   }, [characterDraft]);
+
+  const handleStartTeamBattle = useCallback(() => {
+    soundEngine.playStartGame();
+    const latest = loadTeamBattleSession();
+    setTeamSession(latest);
+    setTeamBattleRealm(latest.currentRealmId);
+    setHeroAnimOverride(null);
+    setScreenMode('team-battle');
+  }, []);
+
+  const handleTeamBattleRealmChange = useCallback((realmId: RealmId) => {
+    setTeamBattleRealm(realmId);
+    setWarpTrigger((prev) => ({
+      realmId,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+  }, []);
+
+  const handleFinishTeamMatch = useCallback((summary: TeamBattleMatchSummary) => {
+    setLastFinishedMatch(summary);
+    setTeamMatches(loadTeamBattleHistory());
+    setScreenMode('team-victory');
+  }, []);
+
+  const handlePlayTeamBattleAgain = useCallback(() => {
+    soundEngine.playStartGame();
+    const fresh = clearTeamBattleSession();
+    setTeamSession(fresh);
+    setTeamBattleRealm('valley');
+    setLastFinishedMatch(null);
+    setHeroAnimOverride(null);
+    setScreenMode('team-battle');
+  }, []);
 
   const handleCoinCollected = useCallback((deltaCoins: number) => {
     setActiveProfile((prev) => {
@@ -162,6 +214,11 @@ export default function App() {
     setActiveChallengeRealm(null);
   }, []);
 
+  const handleClearTeamHistory = useCallback(() => {
+    clearTeamBattleHistory();
+    setTeamMatches([]);
+  }, []);
+
   const sceneMode = activeChallengeRealm
     ? 'challenge'
     : showTeacherReport
@@ -171,6 +228,12 @@ export default function App() {
   const displayCharacter =
     screenMode === 'home' ? characterDraft : activeProfile?.character ?? characterDraft;
 
+  const sceneActiveRealmId =
+    activeChallengeRealm ??
+    (screenMode === 'team-battle' || screenMode === 'team-victory'
+      ? teamBattleRealm
+      : 'valley');
+
   return (
     <div className="relative w-full h-full overflow-hidden bg-slate-950 print:overflow-visible print:bg-white print:h-auto">
       <div className="w-full h-full print:hidden">
@@ -178,7 +241,7 @@ export default function App() {
         <FantasySceneCanvas
           mode={sceneMode}
           character={displayCharacter}
-          activeRealmId={activeChallengeRealm ?? 'valley'}
+          activeRealmId={sceneActiveRealmId}
           unlockedRealms={unlockedRealms}
           completedRealms={completedRealms}
           playerAnimOverride={heroAnimOverride}
@@ -198,6 +261,7 @@ export default function App() {
             onChangeCharacter={setCharacterDraft}
             onSelectExistingProfile={handleSelectExistingProfile}
             onStartAdventure={handleStartAdventure}
+            onStartTeamBattle={handleStartTeamBattle}
             onOpenHandbook={() => {
               soundEngine.playClick();
               setShowHandbook(true);
@@ -205,13 +269,15 @@ export default function App() {
             onOpenTeacherReport={() => {
               soundEngine.playClick();
               setSavedProfiles(loadAllProfiles());
+              setTeamMatches(loadTeamBattleHistory());
+              setReportInitialTab('individual');
               setShowTeacherReport(true);
             }}
             onToggleMute={handleToggleMute}
           />
         )}
 
-        {/* 3D Exploration HUD */}
+        {/* 3D Exploration HUD (Individual Mode Preserved) */}
         {screenMode === 'explore' && activeProfile && !activeChallengeRealm && (
           <ExploreHUD
             profile={activeProfile}
@@ -227,6 +293,8 @@ export default function App() {
             onOpenTeacherReport={() => {
               soundEngine.playClick();
               setSavedProfiles(loadAllProfiles());
+              setTeamMatches(loadTeamBattleHistory());
+              setReportInitialTab('individual');
               setShowTeacherReport(true);
             }}
             onReturnHome={() => {
@@ -237,7 +305,55 @@ export default function App() {
           />
         )}
 
-        {/* Interactive Math Challenge & Boss Battle */}
+        {/* Classroom Teacher-Controlled Team Battle Mode */}
+        {screenMode === 'team-battle' && (
+          <TeamBattleScreen
+            initialSession={teamSession}
+            isMuted={isMuted}
+            onActiveRealmChange={handleTeamBattleRealmChange}
+            onTriggerHeroAnim={setHeroAnimOverride}
+            onFinishMatch={handleFinishTeamMatch}
+            onOpenHandbook={() => {
+              soundEngine.playClick();
+              setShowHandbook(true);
+            }}
+            onOpenTeacherReport={() => {
+              soundEngine.playClick();
+              setSavedProfiles(loadAllProfiles());
+              setTeamMatches(loadTeamBattleHistory());
+              setReportInitialTab('team');
+              setShowTeacherReport(true);
+            }}
+            onToggleMute={handleToggleMute}
+            onReturnHome={() => {
+              soundEngine.playClick();
+              setHeroAnimOverride(null);
+              setScreenMode('home');
+            }}
+          />
+        )}
+
+        {/* Team Battle Competition Summary & Victory Celebration */}
+        {screenMode === 'team-victory' && lastFinishedMatch && (
+          <TeamVictoryScreen
+            match={lastFinishedMatch}
+            onPlayAgain={handlePlayTeamBattleAgain}
+            onOpenTeacherReport={() => {
+              soundEngine.playClick();
+              setSavedProfiles(loadAllProfiles());
+              setTeamMatches(loadTeamBattleHistory());
+              setReportInitialTab('team');
+              setShowTeacherReport(true);
+            }}
+            onReturnHome={() => {
+              soundEngine.playClick();
+              setHeroAnimOverride(null);
+              setScreenMode('home');
+            }}
+          />
+        )}
+
+        {/* Interactive Math Challenge & Boss Battle (Individual Mode) */}
         {activeChallengeRealm && (
           <ChallengeModal
             realmId={activeChallengeRealm}
@@ -258,7 +374,10 @@ export default function App() {
       {showTeacherReport && (
         <TeacherReportModal
           profiles={savedProfiles}
+          teamMatches={teamMatches}
+          initialTab={reportInitialTab}
           onClearAllData={handleClearAllData}
+          onClearTeamHistory={handleClearTeamHistory}
           onClose={() => setShowTeacherReport(false)}
         />
       )}

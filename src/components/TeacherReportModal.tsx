@@ -16,8 +16,18 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { StudentProfile, TopicCategory } from '../types/game';
-import { exportMistakesToCSV, exportProfilesToCSV } from '../utils/storage';
+import { REALM_MAP } from '../data/realms';
+import { QUESTION_BANK } from '../data/questionBank';
+import {
+  StudentProfile,
+  TeamBattleMatchSummary,
+  TopicCategory,
+} from '../types/game';
+import {
+  exportMistakesToCSV,
+  exportProfilesToCSV,
+  exportTeamBattleToCSV,
+} from '../utils/storage';
 import {
   analyzeStudentSkills,
   buildTeacherRecommendations,
@@ -27,19 +37,31 @@ import {
   PASS_SKILL_THRESHOLD,
   TOPIC_LABELS,
 } from '../utils/teacherAnalytics';
+import { computeTeamRankings } from '../utils/teamBattle';
 import { PrintableStudentReportA4 } from './PrintableStudentReportA4';
 
 interface TeacherReportModalProps {
   profiles: StudentProfile[];
+  teamMatches?: TeamBattleMatchSummary[];
+  initialTab?: 'individual' | 'team';
   onClearAllData: () => void;
+  onClearTeamHistory?: () => void;
   onClose: () => void;
 }
 
 export function TeacherReportModal({
   profiles,
+  teamMatches = [],
+  initialTab = 'individual',
   onClearAllData,
+  onClearTeamHistory,
   onClose,
 }: TeacherReportModalProps) {
+  const [activeTab, setActiveTab] = useState<'individual' | 'team'>(initialTab);
+  const [selectedMatchId, setSelectedMatchId] = useState<string | null>(
+    teamMatches[0]?.id ?? null,
+  );
+  const [confirmClearTeams, setConfirmClearTeams] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedClass, setSelectedClass] = useState<string>('ALL');
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(
@@ -162,6 +184,39 @@ export function TeacherReportModal({
     );
   };
 
+  const handleDownloadTeamCSV = () => {
+    if (teamMatches.length === 0) return;
+    const csv = exportTeamBattleToCSV(teamMatches);
+    triggerDownload(
+      csv,
+      `math-adventure-3d-team-battle-${new Date().toISOString().slice(0, 10)}.csv`,
+    );
+  };
+
+  const inspectedMatch =
+    teamMatches.find((m) => m.id === selectedMatchId) ?? teamMatches[0] ?? null;
+
+  const inspectedMatchRankings = useMemo(
+    () => (inspectedMatch ? computeTeamRankings(inspectedMatch.teams) : []),
+    [inspectedMatch],
+  );
+
+  const inspectedMatchMistakes = useMemo(() => {
+    if (!inspectedMatch) return [];
+    const qMap = new Map(QUESTION_BANK.map((q) => [q.id, q]));
+    return inspectedMatch.attempts
+      .filter((a) => !a.isCorrect)
+      .map((a) => {
+        const q = qMap.get(a.questionId);
+        return {
+          attempt: a,
+          realmTitle: REALM_MAP[a.realmId]?.title ?? a.realmId,
+          topicLabel: TOPIC_LABELS[a.topic] ?? a.topic,
+          explanation: q?.explanation ?? '',
+        };
+      });
+  }, [inspectedMatch]);
+
   return (
     <>
       <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/85 print:hidden">
@@ -175,66 +230,117 @@ export function TeacherReportModal({
                   รายงานผลการเรียนรู้สำหรับครู (ป.6)
                 </h2>
                 <p className="text-xs text-slate-400">
-                  คะแนนรวมคำนวณจากผลรวม 4 ด่านอย่างถูกต้อง · ไม่นับซ้ำจากการเล่นซ้ำ
+                  คะแนนรวมคำนวณจากผลรวม 3 ด่านอย่างถูกต้อง · ไม่นับซ้ำจากการเล่นซ้ำ
                 </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={filteredProfiles.length === 0}
-                onClick={handleDownloadCSV}
-                className="px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-              >
-                <Download className="w-4 h-4" />
-                ดาวน์โหลด CSV สรุปผล
-              </button>
-
-              <button
-                type="button"
-                disabled={summary.wrongAttempts === 0}
-                onClick={handleDownloadMistakesCSV}
-                className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-100 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                title="ส่งออกรายละเอียดข้อที่นักเรียนตอบผิดพร้อมวิธีคิด"
-              >
-                <FileSpreadsheet className="w-4 h-4 text-sky-400" />
-                CSV ข้อผิดพลาด
-              </button>
-
-              {profiles.length > 0 && !confirmClear && (
-                <button
-                  type="button"
-                  onClick={() => setConfirmClear(true)}
-                  className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-rose-900/70 text-slate-300 hover:text-rose-200 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  ล้างข้อมูล
-                </button>
-              )}
-
-              {confirmClear && (
-                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-950 border border-rose-700">
-                  <span className="text-xs text-rose-200">ยืนยันลบทั้งหมด?</span>
+              {activeTab === 'individual' ? (
+                <>
                   <button
                     type="button"
-                    onClick={() => {
-                      onClearAllData();
-                      setConfirmClear(false);
-                      setSelectedStudentId(null);
-                    }}
-                    className="px-2 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer"
+                    disabled={filteredProfiles.length === 0}
+                    onClick={handleDownloadCSV}
+                    className="px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                   >
-                    ลบ
+                    <Download className="w-4 h-4" />
+                    ดาวน์โหลด CSV สรุปผล
                   </button>
+
                   <button
                     type="button"
-                    onClick={() => setConfirmClear(false)}
-                    className="px-2 py-1 rounded bg-slate-800 text-slate-200 text-xs cursor-pointer"
+                    disabled={summary.wrongAttempts === 0}
+                    onClick={handleDownloadMistakesCSV}
+                    className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-100 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    title="ส่งออกรายละเอียดข้อที่นักเรียนตอบผิดพร้อมวิธีคิด"
                   >
-                    ยกเลิก
+                    <FileSpreadsheet className="w-4 h-4 text-sky-400" />
+                    CSV ข้อผิดพลาด
                   </button>
-                </div>
+
+                  {profiles.length > 0 && !confirmClear && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClear(true)}
+                      className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-rose-900/70 text-slate-300 hover:text-rose-200 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      ล้างข้อมูล
+                    </button>
+                  )}
+
+                  {confirmClear && (
+                    <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-950 border border-rose-700">
+                      <span className="text-xs text-rose-200">ยืนยันลบทั้งหมด?</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClearAllData();
+                          setConfirmClear(false);
+                          setSelectedStudentId(null);
+                        }}
+                        className="px-2 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer"
+                      >
+                        ลบ
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClear(false)}
+                        className="px-2 py-1 rounded bg-slate-800 text-slate-200 text-xs cursor-pointer"
+                      >
+                        ยกเลิก
+                      </button>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={teamMatches.length === 0}
+                    onClick={handleDownloadTeamCSV}
+                    className="px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Download className="w-4 h-4" />
+                    ดาวน์โหลด CSV แข่งขันกลุ่ม
+                  </button>
+
+                  {teamMatches.length > 0 && onClearTeamHistory && !confirmClearTeams && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearTeams(true)}
+                      className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-rose-900/70 text-slate-300 hover:text-rose-200 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      ล้างประวัติกลุ่ม
+                    </button>
+                  )}
+
+                  {confirmClearTeams && onClearTeamHistory && (
+                    <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-950 border border-rose-700">
+                      <span className="text-xs text-rose-200">ยืนยันลบประวัติกลุ่ม?</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClearTeamHistory();
+                          setConfirmClearTeams(false);
+                          setSelectedMatchId(null);
+                        }}
+                        className="px-2 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer"
+                      >
+                        ลบ
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearTeams(false)}
+                        className="px-2 py-1 rounded bg-slate-800 text-slate-200 text-xs cursor-pointer"
+                      >
+                        ยกเลิก
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
 
               <button
@@ -248,9 +354,184 @@ export function TeacherReportModal({
             </div>
           </div>
 
+          {/* Report Mode Tabs */}
+          <div className="px-6 pt-3 pb-0 border-b border-slate-800 bg-slate-950/40 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab('individual')}
+              className={`px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+                activeTab === 'individual'
+                  ? 'border-amber-400 text-amber-300'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              รายงานรายบุคคล ({profiles.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('team')}
+              className={`px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+                activeTab === 'team'
+                  ? 'border-purple-400 text-purple-300'
+                  : 'border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              รายงานแข่งขันกลุ่ม 4 ทีม ({teamMatches.length})
+            </button>
+          </div>
+
           {/* Body */}
           <div className="p-5 sm:p-6 overflow-y-auto custom-scrollbar space-y-6">
-            {profiles.length === 0 ? (
+            {activeTab === 'team' ? (
+              teamMatches.length === 0 ? (
+                <div className="py-14 text-center space-y-3 rounded-xl bg-slate-950 border border-slate-800">
+                  <Trophy className="w-10 h-10 text-purple-400 mx-auto" />
+                  <h3 className="text-lg font-bold text-white">
+                    ยังไม่มีประวัติการแข่งขันแบบกลุ่ม (Team Battle)
+                  </h3>
+                  <p className="text-sm text-slate-400 max-w-md mx-auto">
+                    เมื่อครูเปิดโหมดแข่งขันกลุ่ม 4 ทีมและกด &quot;จบการแข่งขัน&quot; สรุปคะแนน อันดับ เหรียญรางวัล และข้อผิดพลาดจะถูกบันทึกและแสดงที่นี่
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-5">
+                  {/* Match Selector */}
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-sm font-bold text-white">
+                      ประวัติการแข่งขันแบบกลุ่มทั้งหมด ({teamMatches.length} รอบ)
+                    </div>
+                    <div className="flex items-center gap-1.5 overflow-x-auto">
+                      {teamMatches.map((m, idx) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setSelectedMatchId(m.id)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer whitespace-nowrap ${
+                            inspectedMatch?.id === m.id
+                              ? 'bg-purple-500 text-white font-bold'
+                              : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                          }`}
+                        >
+                          รอบ #{teamMatches.length - idx} ·{' '}
+                          {new Date(m.endedAt).toLocaleTimeString('th-TH', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {inspectedMatch && (
+                    <>
+                      {/* 4-Team Match Rankings */}
+                      <div className="rounded-xl bg-slate-950 border border-slate-800 overflow-hidden">
+                        <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-sm font-bold text-white">
+                            ตารางอันดับและคะแนน 4 กลุ่ม
+                          </div>
+                          <div className="text-xs text-slate-400 font-mono-num">
+                            จบการแข่งขันเมื่อ {new Date(inspectedMatch.endedAt).toLocaleString('th-TH')}
+                          </div>
+                        </div>
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left text-xs sm:text-sm">
+                            <thead className="bg-slate-900 text-slate-400 text-xs">
+                              <tr>
+                                <th className="py-2.5 px-4">อันดับ</th>
+                                <th className="py-2.5 px-4">กลุ่ม</th>
+                                <th className="py-2.5 px-4 text-right">คะแนนรวม</th>
+                                <th className="py-2.5 px-4 text-right">ตอบถูก</th>
+                                <th className="py-2.5 px-4 text-right">ตอบผิด</th>
+                                <th className="py-2.5 px-4 text-right">ความแม่นยำ</th>
+                                <th className="py-2.5 px-4 text-right">เหรียญ</th>
+                                <th className="py-2.5 px-4">รางวัล</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-800/80">
+                              {inspectedMatchRankings.map((r) => (
+                                <tr key={r.definition.id} className="hover:bg-slate-900/60">
+                                  <td className="py-3 px-4 font-mono-num font-bold text-amber-300">
+                                    #{r.rank}
+                                  </td>
+                                  <td className={`py-3 px-4 font-bold ${r.definition.textClass}`}>
+                                    {r.definition.name}
+                                  </td>
+                                  <td className="py-3 px-4 text-right font-mono-num font-bold text-white">
+                                    {r.state.score.toLocaleString()}
+                                  </td>
+                                  <td className="py-3 px-4 text-right font-mono-num text-emerald-400">
+                                    {r.state.correctCount}
+                                  </td>
+                                  <td className="py-3 px-4 text-right font-mono-num text-rose-400">
+                                    {r.state.wrongCount}
+                                  </td>
+                                  <td className="py-3 px-4 text-right font-mono-num text-sky-300">
+                                    {r.accuracy}%
+                                  </td>
+                                  <td className="py-3 px-4 text-right font-mono-num text-amber-300">
+                                    {r.state.medals}
+                                  </td>
+                                  <td className="py-3 px-4 text-slate-200 text-xs">
+                                    {r.awardLabel}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+
+                      {/* Team Battle Mistakes Log */}
+                      <div className="rounded-xl bg-slate-950 border border-slate-800 p-4 space-y-3">
+                        <div className="text-sm font-bold text-white">
+                          ข้อที่ตอบผิดในรอบนี้ พร้อมเฉลยและวิธีคิด ({inspectedMatchMistakes.length} ข้อ)
+                        </div>
+                        {inspectedMatchMistakes.length === 0 ? (
+                          <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 text-xs text-emerald-300">
+                            ยอดเยี่ยม! ไม่มีข้อที่ตอบผิดในรอบการแข่งขันนี้
+                          </div>
+                        ) : (
+                          <div className="max-h-72 overflow-y-auto custom-scrollbar space-y-2 pr-1">
+                            {inspectedMatchMistakes.map((m) => (
+                              <div
+                                key={m.attempt.id}
+                                className="p-3 rounded-lg bg-slate-900 border border-rose-900/50 text-xs space-y-1.5"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                                  <span className="font-semibold text-amber-300">
+                                    {m.attempt.teamName}
+                                  </span>
+                                  <span>
+                                    {m.realmTitle} · {m.topicLabel}
+                                  </span>
+                                </div>
+                                <div className="text-slate-100 font-medium">{m.attempt.prompt}</div>
+                                <div className="flex flex-wrap items-center gap-4 font-mono-num">
+                                  <span className="inline-flex items-center gap-1 text-rose-300">
+                                    <XCircle className="w-3.5 h-3.5 shrink-0" />
+                                    ตอบ: {m.attempt.selectedLabel}
+                                  </span>
+                                  <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
+                                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                    เฉลย: {m.attempt.correctDisplay}
+                                  </span>
+                                </div>
+                                {m.explanation && (
+                                  <div className="text-[11px] text-sky-200 bg-slate-950/90 border border-slate-800 rounded px-2.5 py-1.5 font-mono-num">
+                                    วิธีคิด: {m.explanation}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )
+            ) : profiles.length === 0 ? (
               <div className="py-14 text-center space-y-3 rounded-xl bg-slate-950 border border-slate-800">
                 <Users className="w-10 h-10 text-slate-500 mx-auto" />
                 <h3 className="text-lg font-bold text-white">ยังไม่มีบันทึกผลการเล่นของนักเรียน</h3>
@@ -422,7 +703,7 @@ export function TeacherReportModal({
                                   {stuTotalScore.toLocaleString()}
                                 </td>
                                 <td className="py-2.5 px-3 text-right font-mono-num text-purple-300">
-                                  {stu.gemsCollected.length}/4
+                                  {stu.gemsCollected.length}/3
                                 </td>
                                 <td className="py-2.5 px-3 text-right font-mono-num text-emerald-400">
                                   {totalQ > 0 ? `${acc}%` : '-'}
@@ -459,7 +740,7 @@ export function TeacherReportModal({
                               </span>
                               <span className="text-purple-300 inline-flex items-center gap-1">
                                 <Gem className="w-3.5 h-3.5" />
-                                {inspectedStudent.gemsCollected.length}/4 อัญมณี
+                                {inspectedStudent.gemsCollected.length}/3 อัญมณี
                               </span>
                               <span>
                                 ถูก {inspectedAnalytics.correctQ} / ผิด {inspectedAnalytics.wrongQ}
@@ -481,7 +762,7 @@ export function TeacherReportModal({
                         <div className="space-y-2.5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="text-xs font-bold text-white">
-                              ผลคะแนนและจำนวนข้อถูก-ผิดแยกตามด่าน (4 ดินแดน)
+                              ผลคะแนนและจำนวนข้อถูก-ผิดแยกตามด่าน (3 ดินแดน)
                             </div>
                             <div className="text-[11px] font-mono-num text-emerald-300">
                               {inspectedAnalytics.realmBreakdown

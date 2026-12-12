@@ -14,8 +14,10 @@ import {
   NPCRig,
 } from './createNPCs';
 
+type ScenicIslandKey = 'valley' | 'bridge' | 'island' | 'citadel';
+
 export interface IslandDef {
-  id: RealmId;
+  id: ScenicIslandKey;
   x: number;
   y: number;
   z: number;
@@ -262,7 +264,7 @@ export function createFantasyWorld(maxAnisotropy: number): FantasyWorldRefs {
     const islGroup = new THREE.Group();
     islGroup.position.set(isl.x, isl.y, isl.z);
 
-    const tileColors: Record<RealmId, [string, string]> = {
+    const tileColors: Record<ScenicIslandKey, [string, string]> = {
       valley: ['#10b981', '#059669'],
       bridge: ['#0284c7', '#0369a1'],
       island: ['#9333ea', '#7e22ce'],
@@ -578,7 +580,13 @@ export function createFantasyWorld(maxAnisotropy: number): FantasyWorldRefs {
     return { id: idx, mesh, x: cx, y: cy, z: cz, collected: false };
   });
 
-  // 9. Portals & NPCs for all 4 Realms
+  // Scenic Sky Dragon landmark on the side amethyst island
+  const scenicDragon = createDragonNPC();
+  scenicDragon.group.position.set(24, 3.2, -8);
+  scenicDragon.group.rotation.y = -0.7;
+  root.add(scenicDragon.group);
+
+  // 9. Portals & NPCs for the 3 Playable Realms
   const portals = {} as Record<RealmId, PortalEntry>;
   REALMS.forEach((realm) => {
     let npc: NPCRig;
@@ -593,7 +601,6 @@ export function createFantasyWorld(maxAnisotropy: number): FantasyWorldRefs {
     // Face toward incoming path / camera
     if (realm.id === 'valley') npc.group.rotation.y = 0.4;
     if (realm.id === 'bridge') npc.group.rotation.y = -0.2;
-    if (realm.id === 'island') npc.group.rotation.y = -0.7;
     if (realm.id === 'citadel') npc.group.rotation.y = 0;
 
     root.add(npc.group);

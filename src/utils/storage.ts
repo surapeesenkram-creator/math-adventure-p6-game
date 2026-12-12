@@ -5,6 +5,8 @@ import {
   RealmId,
   RealmProgress,
   StudentProfile,
+  TeamBattleMatchSummary,
+  TeamBattleSession,
 } from '../types/game';
 import {
   analyzeStudentSkills,
@@ -12,6 +14,10 @@ import {
   computeRealmBreakdown,
   getEnrichedMistakes,
 } from './teacherAnalytics';
+import {
+  computeTeamRankings,
+  createFreshTeamBattleSession,
+} from './teamBattle';
 
 const PROFILES_KEY = 'math_adventure_3d_profiles_v1';
 const ACTIVE_ID_KEY = 'math_adventure_3d_active_id_v1';
@@ -38,16 +44,6 @@ export function createInitialRealmProgress(): Record<RealmId, RealmProgress> {
       bestAccuracy: 0,
       attemptsCount: 0,
     },
-    island: {
-      realmId: 'island',
-      unlocked: false,
-      completed: false,
-      gemCollected: false,
-      bestScore: 0,
-      stars: 0,
-      bestAccuracy: 0,
-      attemptsCount: 0,
-    },
     citadel: {
       realmId: 'citadel',
       unlocked: false,
@@ -61,12 +57,28 @@ export function createInitialRealmProgress(): Record<RealmId, RealmProgress> {
   };
 }
 
+function sanitizeProfile(raw: StudentProfile): StudentProfile {
+  const baseProgress = createInitialRealmProgress();
+  const validRealmIds = new Set<RealmId>(['valley', 'bridge', 'citadel']);
+  const nextProgress: Record<RealmId, RealmProgress> = {
+    valley: { ...baseProgress.valley, ...(raw.realmProgress?.valley ?? {}), realmId: 'valley', unlocked: true },
+    bridge: { ...baseProgress.bridge, ...(raw.realmProgress?.bridge ?? {}), realmId: 'bridge' },
+    citadel: { ...baseProgress.citadel, ...(raw.realmProgress?.citadel ?? {}), realmId: 'citadel' },
+  };
+  const filteredGems = (raw.gemsCollected ?? []).filter((g): g is RealmId => validRealmIds.has(g));
+  return {
+    ...raw,
+    gemsCollected: filteredGems,
+    realmProgress: nextProgress,
+  };
+}
+
 export function loadAllProfiles(): StudentProfile[] {
   try {
     const raw = localStorage.getItem(PROFILES_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as StudentProfile[];
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? parsed.map(sanitizeProfile) : [];
   } catch {
     return [];
   }
@@ -185,7 +197,7 @@ export function recordRealmResult(
 
   let newlyUnlockedRealm: RealmId | null = null;
   if (passed) {
-    const order: RealmId[] = ['valley', 'bridge', 'island', 'citadel'];
+    const order: RealmId[] = ['valley', 'bridge', 'citadel'];
     const currentIdx = order.indexOf(realmId);
     if (currentIdx >= 0 && currentIdx < order.length - 1) {
       const nextId = order[currentIdx + 1];
@@ -202,7 +214,7 @@ export function recordRealmResult(
   const nextGems = new Set<RealmId>(profile.gemsCollected);
   if (passed) nextGems.add(realmId);
 
-  // Authoritative totalScore = exact sum of all 4 realms' bestScore (no double-counting on replay)
+  // Authoritative totalScore = exact sum of all 3 realms' bestScore (no double-counting on replay)
   const authoritativeTotal = REALMS.reduce(
     (sum, r) => sum + (nextRealmProgress[r.id]?.bestScore ?? 0),
     0,
@@ -241,17 +253,15 @@ export function exportProfilesToCSV(profiles: StudentProfile[]): string {
     'ชั้นเรียน',
     'เพศตัวละคร',
     'ชุด',
-    'คะแนนด่าน 1 (หุบเขาเศษส่วนพื้นฐาน)',
+    'คะแนนด่าน 1 (ผจญภัยเริ่มต้น)',
     'ถูก/ผิด ด่าน 1',
-    'คะแนนด่าน 2 (สะพานเวทมนตร์ทศนิยม)',
+    'คะแนนด่าน 2 (พิชิตความท้าทาย)',
     'ถูก/ผิด ด่าน 2',
-    'คะแนนด่าน 3 (เกาะลอยฟ้ามังกรปริศนา)',
+    'คะแนนด่าน 3 (ดินแดนสุดท้าย)',
     'ถูก/ผิด ด่าน 3',
-    'คะแนนด่าน 4 (ปราสาทราชาปีศาจ)',
-    'ถูก/ผิด ด่าน 4',
-    'คะแนนรวม (ผลรวม 4 ด่าน)',
+    'คะแนนรวม (ผลรวม 3 ด่าน)',
     'เหรียญทองสะสม',
-    'อัญมณีที่เก็บได้ (จาก 4)',
+    'อัญมณีที่เก็บได้ (จาก 3)',
     'สถานะปราบบอส',
     'จำนวนข้อที่ทำทั้งหมด',
     'ตอบถูก (ข้อ)',
@@ -338,6 +348,121 @@ export function exportMistakesToCSV(profiles: StudentProfile[]): string {
           m.correctAnswerDisplay,
           m.explanation,
           new Date(m.attempt.timestamp).toLocaleString('th-TH'),
+        ]
+          .map(escapeCsvCell)
+          .join(','),
+      );
+    });
+  });
+
+  return '\uFEFF' + [headers.map(escapeCsvCell).join(','), ...rows].join('\n');
+}
+
+// ==========================================================
+// TEAM BATTLE STORAGE & CSV EXPORT (Teacher-Controlled Mode)
+// ==========================================================
+
+const TEAM_BATTLE_SESSION_KEY = 'math_adventure_3d_team_session_v1';
+const TEAM_BATTLE_HISTORY_KEY = 'math_adventure_3d_team_history_v1';
+
+export function loadTeamBattleSession(): TeamBattleSession {
+  try {
+    const raw = localStorage.getItem(TEAM_BATTLE_SESSION_KEY);
+    if (!raw) return createFreshTeamBattleSession();
+    const parsed = JSON.parse(raw) as TeamBattleSession;
+    if (!parsed || !parsed.teams || !parsed.teams.knight) {
+      return createFreshTeamBattleSession();
+    }
+    const validRealms = new Set<RealmId>(['valley', 'bridge', 'citadel']);
+    const safeRealm: RealmId = validRealms.has(parsed.currentRealmId)
+      ? parsed.currentRealmId
+      : 'valley';
+    const safeIdx = Math.max(0, Math.min(14, parsed.currentQuestionIndex ?? 0));
+    return {
+      ...parsed,
+      currentRealmId: safeRealm,
+      currentQuestionIndex: safeIdx,
+    };
+  } catch {
+    return createFreshTeamBattleSession();
+  }
+}
+
+export function saveTeamBattleSession(session: TeamBattleSession): void {
+  try {
+    localStorage.setItem(TEAM_BATTLE_SESSION_KEY, JSON.stringify(session));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function clearTeamBattleSession(): TeamBattleSession {
+  const fresh = createFreshTeamBattleSession();
+  saveTeamBattleSession(fresh);
+  return fresh;
+}
+
+export function loadTeamBattleHistory(): TeamBattleMatchSummary[] {
+  try {
+    const raw = localStorage.getItem(TEAM_BATTLE_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as TeamBattleMatchSummary[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveTeamBattleMatch(summary: TeamBattleMatchSummary): TeamBattleMatchSummary[] {
+  const history = loadTeamBattleHistory();
+  const next = [summary, ...history].slice(0, 30);
+  try {
+    localStorage.setItem(TEAM_BATTLE_HISTORY_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}
+
+export function clearTeamBattleHistory(): void {
+  try {
+    localStorage.removeItem(TEAM_BATTLE_HISTORY_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function exportTeamBattleToCSV(matches: TeamBattleMatchSummary[]): string {
+  const headers = [
+    'รหัสการแข่งขัน',
+    'วันเวลาที่จบการแข่งขัน',
+    'อันดับ',
+    'ชื่อกลุ่ม',
+    'คะแนนรวม',
+    'ตอบถูก (ข้อ)',
+    'ตอบผิด (ข้อ)',
+    'ความแม่นยำ (%)',
+    'เหรียญรางวัลสะสม',
+    'รางวัลที่ได้รับ',
+  ];
+
+  const rows: string[] = [];
+  matches.forEach((m) => {
+    const rankings = computeTeamRankings(m.teams);
+    const endedStr = new Date(m.endedAt).toLocaleString('th-TH');
+    rankings.forEach((r) => {
+      rows.push(
+        [
+          m.id,
+          endedStr,
+          r.rank,
+          r.definition.name,
+          r.state.score,
+          r.state.correctCount,
+          r.state.wrongCount,
+          r.accuracy,
+          r.state.medals,
+          r.awardLabel,
         ]
           .map(escapeCsvCell)
           .join(','),

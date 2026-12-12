@@ -5,6 +5,7 @@
     --font-display: 'Prompt', sans-serif;
     --font-sans: 'IBM Plex Sans Thai', sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
+    --font-signature: 'Mali', 'Prompt', sans-serif;
   }
 
   html,
@@ -25,6 +26,10 @@
   .font-display {
     font-family: var(--font-display);
     text-wrap: balance;
+  }
+
+  .font-signature {
+    font-family: var(--font-signature);
   }
 
   .font-mono-num {

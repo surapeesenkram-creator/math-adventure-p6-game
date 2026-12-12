@@ -99,7 +99,7 @@ export function ExploreHUD({
               </span>
               <span className="inline-flex items-center gap-1 text-purple-300">
                 <Gem className="w-3.5 h-3.5" />
-                {profile.gemsCollected.length}/4 อัญมณี
+                {profile.gemsCollected.length}/3 อัญมณี
               </span>
             </div>
           </div>
@@ -250,7 +250,7 @@ export function ExploreHUD({
           {dockCollapsed ? (
             <>
               <ChevronUp className="w-3.5 h-3.5" />
-              แสดงแผนที่ 4 ดินแดน
+              แสดงแผนที่ 3 ดินแดน
             </>
           ) : (
             <>
@@ -261,7 +261,7 @@ export function ExploreHUD({
         </button>
 
         {!dockCollapsed && (
-          <div className="w-full p-2.5 rounded-xl bg-slate-950/92 border border-slate-700/80 shadow-2xl grid grid-cols-2 md:grid-cols-4 gap-2">
+          <div className="w-full p-2.5 rounded-xl bg-slate-950/92 border border-slate-700/80 shadow-2xl grid grid-cols-1 md:grid-cols-3 gap-2">
             {REALMS.map((realm) => {
               const prog = profile.realmProgress[realm.id];
               const isUnlocked = prog.unlocked;

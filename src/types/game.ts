@@ -1,7 +1,7 @@
 export type Gender = 'boy' | 'girl';
 export type Outfit = 'student' | 'adventurer';
 
-export type RealmId = 'valley' | 'bridge' | 'island' | 'citadel';
+export type RealmId = 'valley' | 'bridge' | 'citadel';
 
 export type TopicCategory =
   | 'fraction_to_decimal'
@@ -114,3 +114,67 @@ export interface RealmDefinition {
   questionCount: number;
   isBoss?: boolean;
 }
+
+export type TeamId = 'knight' | 'mage' | 'archer' | 'guardian';
+
+export interface TeamDefinition {
+  id: TeamId;
+  name: string;
+  shortName: string;
+  roleTitle: string;
+  accentHex: string;
+  badgeBgClass: string;
+  borderClass: string;
+  activeRingClass: string;
+  textClass: string;
+  barClass: string;
+}
+
+export interface TeamScoreState {
+  teamId: TeamId;
+  score: number;
+  correctCount: number;
+  wrongCount: number;
+  medals: number;
+}
+
+export interface TeamBattleAttempt {
+  id: string;
+  questionId: string;
+  realmId: RealmId;
+  topic: TopicCategory;
+  prompt: string;
+  teamId: TeamId;
+  teamName: string;
+  selectedChoiceId: string;
+  selectedLabel: string;
+  correctChoiceId: string;
+  correctDisplay: string;
+  isCorrect: boolean;
+  pointsAwarded: number;
+  timeSpentSec: number;
+  timestamp: number;
+}
+
+export interface TeamBattleSession {
+  id: string;
+  startedAt: number;
+  updatedAt: number;
+  currentRealmId: RealmId;
+  currentQuestionIndex: number;
+  teams: Record<TeamId, TeamScoreState>;
+  attempts: TeamBattleAttempt[];
+  resolvedQuestionIds: string[];
+  skippedQuestionIds: string[];
+}
+
+export interface TeamBattleMatchSummary {
+  id: string;
+  startedAt: number;
+  endedAt: number;
+  totalQuestionsAttempted: number;
+  teams: Record<TeamId, TeamScoreState>;
+  attempts: TeamBattleAttempt[];
+  winnerTeamIds: TeamId[];
+}
+

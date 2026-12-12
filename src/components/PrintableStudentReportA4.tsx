@@ -95,7 +95,7 @@ export function PrintableStudentReportA4({
             <div className="text-xs text-slate-600">ชั้น {student.character.classroom}</div>
           </div>
           <div>
-            <div className="text-[11px] text-slate-500">คะแนนรวม (ผลรวม 4 ด่าน)</div>
+            <div className="text-[11px] text-slate-500">คะแนนรวม (ผลรวม 3 ด่าน)</div>
             <div className="text-lg font-bold text-slate-900 font-mono-num">
               {totalScore.toLocaleString()} คะแนน
             </div>
@@ -113,7 +113,7 @@ export function PrintableStudentReportA4({
           <div>
             <div className="text-[11px] text-slate-500">ความก้าวหน้าการผจญภัย</div>
             <div className="text-sm font-bold text-slate-900 font-mono-num">
-              อัญมณี {student.gemsCollected.length}/4
+              อัญมณี {student.gemsCollected.length}/3
             </div>
             <div className="text-[11px] text-slate-600">
               {student.bossDefeated ? 'พิชิตราชาปีศาจสำเร็จ' : 'กำลังผจญภัย'}
@@ -124,7 +124,7 @@ export function PrintableStudentReportA4({
         {/* 1. Per-Realm Table */}
         <section className="mb-5 print-avoid-break">
           <h2 className="text-sm font-bold text-slate-900 mb-2">
-            1. สรุปผลคะแนนและจำนวนข้อถูก-ผิดแยกตามด่าน (4 ดินแดน)
+            1. สรุปผลคะแนนและจำนวนข้อถูก-ผิดแยกตามด่าน (3 ดินแดน)
           </h2>
           <table className="w-full text-xs border-collapse border border-slate-300">
             <thead>
@@ -166,7 +166,7 @@ export function PrintableStudentReportA4({
               ))}
               <tr className="bg-slate-100 font-bold">
                 <td colSpan={2} className="border border-slate-300 py-1.5 px-2">
-                  รวมทั้งหมด 4 ด่าน (ไม่นับซ้ำจากการเล่นซ้ำ)
+                  รวมทั้งหมด 3 ด่าน (ไม่นับซ้ำจากการเล่นซ้ำ)
                 </td>
                 <td className="border border-slate-300 py-1.5 px-2 text-right font-mono-num">
                   {totalQ}
